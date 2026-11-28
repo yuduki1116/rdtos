@@ -19,30 +19,13 @@ if ! command -v sudo >/dev/null 2>&1; then
     exit 1
 fi
 
-# Keep pi-gen's large working tree on WSL's Linux filesystem. pi-gen warns
-# against building on the Windows-mounted /mnt/c filesystem.
+# Keep pi-gen's large working tree on Linux storage. pi-gen warns against
+# building on the Windows-mounted /mnt/c filesystem.
 PIGEN_HOME="${HOME}/.cache/rdt-os"
 PIGEN_DIR="${PIGEN_HOME}/pi-gen-arm64"
 mkdir -p "${PIGEN_HOME}"
 
-required_packages=(
-    coreutils quilt parted qemu-user-binfmt debootstrap zerofree zip
-    dosfstools e2fsprogs libarchive-tools libcap2-bin grep rsync xz-utils
-    file git curl bc gpg pigz xxd arch-test bmap-tools kmod
-)
-
-missing_packages=()
-for package in "${required_packages[@]}"; do
-    if ! dpkg-query -W -f='${Status}' "${package}" 2>/dev/null | grep -q 'install ok installed'; then
-        missing_packages+=("${package}")
-    fi
-done
-
-if ((${#missing_packages[@]})); then
-    echo "Installing pi-gen build dependencies. sudo may ask for your Linux password."
-    sudo apt-get update
-    sudo apt-get install -y "${missing_packages[@]}"
-fi
+bash "${SCRIPT_DIR}/install-dependencies.sh"
 
 if [[ ! -d "${PIGEN_DIR}/.git" ]]; then
     git clone --depth 1 --branch arm64 https://github.com/RPi-Distro/pi-gen.git "${PIGEN_DIR}"

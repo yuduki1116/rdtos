@@ -22,6 +22,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
+      - name: Install pi-gen dependencies
+        run: bash ./scripts/install-dependencies.sh
+
+      - name: Enable ARM64 emulation
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
       - name: Build Raspberry Pi OS
         run: bash ./scripts/build-wsl.sh
 
