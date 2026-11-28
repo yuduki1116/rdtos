@@ -1,0 +1,34 @@
+name: Build RDT OS image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "build.bat"
+      - "scripts/**"
+      - ".github/workflows/build-rdt-os.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Set the repository variable RDTOS_RUNNER to a larger runner label if
+    # the standard runner does not have enough free disk for pi-gen.
+    runs-on: ${{ vars.RDTOS_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Build Raspberry Pi OS
+        run: bash ./scripts/build-wsl.sh
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: rdt-os-pi4-64bit-qemu
+          path: dist/*.img
+          if-no-files-found: error
+          retention-days: 7
