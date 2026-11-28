@@ -12,7 +12,7 @@ if ! command -v sudo >/dev/null 2>&1; then
 fi
 
 required_packages=(
-    coreutils quilt parted qemu-user-binfmt debootstrap zerofree zip
+    coreutils quilt parted qemu-user-static debootstrap zerofree zip
     dosfstools e2fsprogs libarchive-tools libcap2-bin grep rsync xz-utils
     file git curl bc gpg pigz xxd arch-test bmap-tools kmod
 )
@@ -28,4 +28,10 @@ if ((${#missing_packages[@]})); then
     echo "Installing pi-gen build dependencies. sudo may ask for your Linux password."
     sudo apt-get update
     sudo apt-get install -y "${missing_packages[@]}"
+fi
+
+# pi-gen checks for qemu-aarch64 by command name, while Ubuntu's static QEMU
+# package names the executable qemu-aarch64-static.
+if [[ -x /usr/bin/qemu-aarch64-static ]]; then
+    sudo ln -sfn /usr/bin/qemu-aarch64-static /usr/bin/qemu-aarch64
 fi
