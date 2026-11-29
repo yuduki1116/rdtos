@@ -37,12 +37,13 @@ jobs:
       - name: Upload image artifact
         uses: actions/upload-artifact@v6
         with:
-          name: rdt-os-pi4-p2p-bundle
+          name: rdt-os-pi4-srt-p2p
           path: |
             dist/*.img
             scripts/start-ubuntu-sender.sh
             scripts/start-pi-receiver.sh
-            stream/rdt-p2p.html
+            scripts/rdt-srt-stun.py
+            scripts/start-ubuntu-qemu.ps1
             stream/README.md
           if-no-files-found: error
           retention-days: 7

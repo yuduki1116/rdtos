@@ -1,49 +1,77 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APP_DIR="${RDT_STREAM_APP_DIR:-/usr/local/share/rdt-os}"
-PORT="${RDT_STREAM_PORT:-8765}"
-URL="http://127.0.0.1:${PORT}/rdt-p2p.html?mode=receive"
-
-if [[ ! -f "${APP_DIR}/rdt-p2p.html" ]]; then
-    echo "Could not find ${APP_DIR}/rdt-p2p.html." >&2
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+STUN_HELPER="${SCRIPT_DIR}/rdt-srt-stun.py"
+if [[ ! -f "${STUN_HELPER}" ]]; then
+    STUN_HELPER="/usr/local/lib/rdt-os/rdt-srt-stun.py"
+fi
+LOCAL_PORT="${RDT_LOCAL_PORT:-9999}"
+LATENCY="${RDT_SRT_LATENCY:-100}"
+if [[ ! "${LATENCY}" =~ ^[0-9]+$ ]] || ((LATENCY < 20 || LATENCY > 5000)); then
+    echo "RDT_SRT_LATENCY must be a number of milliseconds from 20 to 5000." >&2
     exit 1
 fi
+LATENCY_US=$((LATENCY * 1000))
+STUN_SERVER="${RDT_STUN_SERVER:-stun.l.google.com:19302}"
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "python3 is required to open the local receiver page." >&2
-    exit 1
-fi
-
-python3 -m http.server "${PORT}" \
-    --bind 127.0.0.1 \
-    --directory "${APP_DIR}" &
-SERVER_PID=$!
-cleanup() {
-    kill "${SERVER_PID}" 2>/dev/null || true
-}
-trap cleanup EXIT INT TERM
-
-for _ in {1..30}; do
-    if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
-        echo "Could not start the local web page server on port ${PORT}." >&2
+for tool in ffplay srt-live-transmit python3; do
+    if ! command -v "${tool}" >/dev/null 2>&1; then
+        echo "${tool} is required. Install ffmpeg, srt-tools, and python3 first." >&2
         exit 1
     fi
-    if (echo >"/dev/tcp/127.0.0.1/${PORT}") >/dev/null 2>&1; then
-        break
-    fi
-    sleep 0.2
 done
-
-echo "Pi 4 receiver is ready at ${URL}"
-echo "The local page server is bound to 127.0.0.1 only."
-if command -v chromium >/dev/null 2>&1; then
-    chromium --no-first-run --disable-session-crashed-bubble --start-fullscreen "${URL}"
-elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "${URL}" >/dev/null 2>&1 || true
-    echo "Close this terminal when you finish receiving the stream."
-    wait "${SERVER_PID}"
-else
-    echo "Open the URL above in Chromium on the Pi 4."
-    wait "${SERVER_PID}"
+if [[ ! -f "${STUN_HELPER}" ]]; then
+    echo "Could not find the RDT STUN address helper next to this script or in /usr/local/lib/rdt-os." >&2
+    exit 1
 fi
+
+echo "Finding this Pi's external UDP address on port ${LOCAL_PORT}..."
+LOCAL_ENDPOINT="$(python3 "${STUN_HELPER}" --port "${LOCAL_PORT}" --server "${STUN_SERVER}")"
+echo "Pi endpoint: ${LOCAL_ENDPOINT}"
+read -r -p "Ubuntu VM's public IPv4:UDP-port: " PEER_ENDPOINT
+if [[ ! "${PEER_ENDPOINT}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$ ]]; then
+    echo "Enter an IPv4 address followed by a port, for example 203.0.113.12:9999." >&2
+    exit 1
+fi
+PEER_IP="${PEER_ENDPOINT%:*}"
+PEER_PORT="${PEER_ENDPOINT##*:}"
+if ! python3 - "${PEER_IP}" "${PEER_PORT}" <<'PY'
+import ipaddress
+import sys
+
+try:
+    ipaddress.IPv4Address(sys.argv[1])
+    port = int(sys.argv[2])
+    if not 1 <= port <= 65535:
+        raise ValueError
+except ValueError:
+    raise SystemExit(1)
+PY
+then
+    echo "The Ubuntu address or port is invalid." >&2
+    exit 1
+fi
+
+if [[ -z "${RDT_STREAM_KEY:-}" ]]; then
+    read -r -s -p "Shared key shown once by the Ubuntu sender: " RDT_STREAM_KEY
+    echo
+fi
+if [[ ! "${RDT_STREAM_KEY}" =~ ^[A-Za-z0-9]{10,79}$ ]]; then
+    echo "The shared key must contain 10 to 79 letters or numbers." >&2
+    exit 1
+fi
+
+SRT_URL="srt://${PEER_IP}:${PEER_PORT}?mode=rendezvous&port=${LOCAL_PORT}&transtype=live&latency=${LATENCY_US}&pbkeylen=16&passphrase=${RDT_STREAM_KEY}"
+echo "Waiting for the Ubuntu desktop stream. Press Ctrl+C in this terminal to stop."
+trap 'exit 0' INT TERM
+
+while true; do
+    if srt-live-transmit "${SRT_URL}" file://con | \
+        ffplay -hide_banner -loglevel warning -nostdin -fs \
+            -fflags nobuffer -flags low_delay -framedrop -autoexit -i pipe:0; then
+        :
+    fi
+    echo "The direct link closed; retrying in 3 seconds..."
+    sleep 3
+done
