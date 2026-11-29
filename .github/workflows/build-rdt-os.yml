@@ -6,6 +6,7 @@ on:
     paths:
       - "build.bat"
       - "scripts/**"
+      - "stream/**"
       - ".github/workflows/build-rdt-os.yml"
   workflow_dispatch:
 
@@ -36,7 +37,12 @@ jobs:
       - name: Upload image artifact
         uses: actions/upload-artifact@v6
         with:
-          name: rdt-os-pi4-64bit-qemu
-          path: dist/*.img
+          name: rdt-os-pi4-p2p-bundle
+          path: |
+            dist/*.img
+            scripts/start-ubuntu-sender.sh
+            scripts/start-pi-receiver.sh
+            stream/rdt-p2p.html
+            stream/README.md
           if-no-files-found: error
           retention-days: 7
